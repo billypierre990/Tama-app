@@ -1,0 +1,104 @@
+# Codemagic builds for the Tama app (Capacitor). Two workflows:
+#   android-test  – an installable Android app (APK), emailed to you
+#   ios-testflight – the iPhone app, sent to TestFlight for testing
+#
+# The app itself loads https://tama.base44.app, so changes made in Base44 show
+# up in the installed apps straight away – a new build is only needed when the
+# native parts change (icons, permissions, call/notification code).
+
+definitions:
+  scripts:
+    - &install
+      name: Install
+      script: npm install
+    - &icons
+      name: App icon and launch screen from Tama's own icon
+      script: |
+        mkdir -p assets
+        curl -fsSL "https://tama.base44.app/icon-maskable-512.png" -o assets/icon.png
+        cp assets/icon.png assets/icon-only.png
+        cp assets/icon.png assets/icon-foreground.png
+        cp assets/icon.png assets/splash.png
+        cp assets/icon.png assets/splash-dark.png
+        npx @capacitor/assets generate \
+          --iconBackgroundColor '#0b0d18' --iconBackgroundColorDark '#0b0d18' \
+          --splashBackgroundColor '#0b0d18' --splashBackgroundColorDark '#0b0d18'
+
+workflows:
+  android-test:
+    name: Android – test build
+    max_build_duration: 45
+    instance_type: linux_x2
+    environment:
+      java: 21
+      node: 22
+    scripts:
+      - *install
+      - *icons
+      - name: Sync Capacitor
+        script: npx cap sync android
+      - name: Build the APK
+        script: |
+          cd android
+          # Gradle's own start-up files, fetched fresh (they're not kept in the repo)
+          G="https://raw.githubusercontent.com/gradle/gradle/v8.14.3"
+          [ -f gradle/wrapper/gradle-wrapper.jar ] || curl -fsSL "$G/gradle/wrapper/gradle-wrapper.jar" -o gradle/wrapper/gradle-wrapper.jar
+          [ -f gradlew ] || curl -fsSL "$G/gradlew" -o gradlew
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/**/*.apk
+    publishing:
+      email:
+        recipients:
+          - billypierre990@gmail.com
+        notify:
+          success: true
+          failure: true
+
+  ios-testflight:
+    name: iPhone – TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      # Created in Codemagic: Team settings → Integrations → App Store Connect.
+      # Name the key exactly "Tama ASC".
+      app_store_connect: Tama ASC
+    environment:
+      node: 22
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.billypierre.tama
+      vars:
+        # The app's number in App Store Connect (App Information → Apple ID).
+        APP_STORE_APPLE_ID: "0000000000"
+    scripts:
+      - *install
+      - *icons
+      - name: Sync Capacitor
+        script: npx cap sync ios
+      - name: Use the signing profiles
+        script: xcode-project use-profiles
+      - name: Next build number
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          cd ios/App && agvtool new-version -all $((LATEST + 1))
+      - name: Build the iPhone app
+        script: |
+          xcode-project build-ipa \
+            --project "ios/App/App.xcodeproj" \
+            --scheme "App"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      email:
+        recipients:
+          - billypierre990@gmail.com
+        notify:
+          success: true
+          failure: true
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

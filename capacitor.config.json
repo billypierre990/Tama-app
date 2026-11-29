@@ -1,0 +1,31 @@
+{
+  "appId": "com.billypierre.tama",
+  "appName": "Tama",
+  "webDir": "www",
+  "server": {
+    "url": "https://tama.base44.app",
+    "cleartext": false,
+    "allowNavigation": ["tama.base44.app", "*.base44.app", "base44.app", "*.base44.com", "media.base44.com"],
+    "errorPath": "offline.html"
+  },
+  "backgroundColor": "#0b0d18",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0b0d18"
+  },
+  "android": {
+    "backgroundColor": "#0b0d18",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#0b0d18",
+      "showSpinner": false
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

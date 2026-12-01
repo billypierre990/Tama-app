@@ -28,7 +28,7 @@ workflows:
   android-test:
     name: Android – test build
     max_build_duration: 45
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     environment:
       java: 21
       node: 22

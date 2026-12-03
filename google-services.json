@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "289456301383",
+    "project_id": "tama-eaf06",
+    "storage_bucket": "tama-eaf06.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:289456301383:android:36033329d2126c2cda1862",
+        "android_client_info": {
+          "package_name": "Com.billypierre.tama"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyByxGxAfjtksaE9Sm5B3mrVKd-5CuP77LQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

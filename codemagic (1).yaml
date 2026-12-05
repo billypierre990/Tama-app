@@ -1,0 +1,129 @@
+# Codemagic builds for Tama (Capacitor app that loads https://tama.base44.app).
+# In Codemagic: Add application -> tama-app -> Ionic (Capacitor), then pick a workflow.
+# setup-native.sh (also run by npm install) creates the Android and iPhone
+# projects if the android/ and ios/ folders aren't in the repo.
+
+definitions:
+  scripts:
+    - &install
+      name: Install packages
+      script: npm ci || npm install
+    - &setup
+      name: Set up the native app (Android and iPhone projects, plugins, permissions, icons)
+      script: bash setup-native.sh
+
+workflows:
+  android-test:
+    name: Android – test build
+    max_build_duration: 60
+    instance_type: mac_mini_m2  # the free plan only includes Mac machines
+    environment:
+      node: 22
+      java: 21
+    triggering:
+      events: []   # start builds by hand from Codemagic
+    scripts:
+      - *install
+      - *setup
+      - name: Copy web files and plugins into the Android project
+        script: npx cap sync android
+      - name: Point Gradle at the Android SDK
+        script: echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/android/local.properties"
+      - name: Build the test APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+    artifacts:
+      - android/app/build/outputs/**/*.apk
+    publishing:
+      email:
+        recipients:
+          - billypierre990@gmail.com
+        notify:
+          success: true
+          failure: true
+
+  android-release:
+    name: Android – Google Play release (AAB)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      android_signing:
+        - tama_upload   # the upload key added in Codemagic > Team settings > Code signing identities
+      node: 22
+      java: 21
+    triggering:
+      events: []
+    scripts:
+      - *install
+      - *setup
+      - name: Copy web files and plugins into the Android project
+        script: npx cap sync android
+      - name: Point Gradle at the Android SDK
+        script: echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/android/local.properties"
+      - name: Build the signed Play Store bundle
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon
+    artifacts:
+      - android/app/build/outputs/**/*.aab
+    publishing:
+      email:
+        recipients:
+          - billypierre990@gmail.com
+        notify:
+          success: true
+          failure: true
+
+  ios-testflight:
+    name: iPhone – TestFlight
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Tama ASC
+    environment:
+      node: 22
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.billypierre.tama
+      vars:
+        XCODE_PROJECT: ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+        # Fill this in once the app exists in App Store Connect
+        # (App Store Connect -> the app -> App Information -> Apple ID, a number).
+        APP_STORE_APPLE_ID: 0000000000
+    triggering:
+      events: []
+    scripts:
+      - *install
+      - *setup
+      - name: Copy web files and plugins into the iPhone project
+        script: npx cap sync ios
+      - name: Set up code signing
+        script: xcode-project use-profiles
+      - name: Set the build number
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          cd ios/App
+          agvtool new-version -all $((LATEST + 1))
+      - name: Build the iPhone app
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      email:
+        recipients:
+          - billypierre990@gmail.com
+        notify:
+          success: true
+          failure: true
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

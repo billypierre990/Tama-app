@@ -17,7 +17,7 @@ cat > capacitor.config.json <<'EOF'
   },
   "ios": { "contentInset": "never" },
   "plugins": {
-    "SplashScreen": { "launchShowDuration": 1500, "launchAutoHide": true, "backgroundColor": "#ffffff", "showSpinner": false }
+    "SplashScreen": { "launchShowDuration": 1500, "launchAutoHide": true, "backgroundColor": "#000000", "showSpinner": false }
   }
 }
 EOF
@@ -797,7 +797,7 @@ p = 'android/app/src/main/AndroidManifest.xml'
 s = open(p).read()
 perms = ['ACCESS_NETWORK_STATE', 'CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'BLUETOOTH_CONNECT',
          'WAKE_LOCK', 'VIBRATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'FOREGROUND_SERVICE',
-         'FOREGROUND_SERVICE_PHONE_CALL', 'FOREGROUND_SERVICE_MICROPHONE', 'FOREGROUND_SERVICE_CAMERA',
+         'FOREGROUND_SERVICE_MICROPHONE', 'FOREGROUND_SERVICE_CAMERA',
          'FOREGROUND_SERVICE_MEDIA_PLAYBACK']
 add = ''
 for x in perms:
@@ -807,6 +807,8 @@ for f in ['camera', 'microphone', 'telephony']:
     if 'android.hardware.' + f + '"' not in s:
         add += '    <uses-feature android:name="android.hardware.%s" android:required="false" />\n' % f
 s = s.replace('</manifest>', add + '</manifest>')
+# Not used (the call service is microphone|camera|mediaPlayback), and Play asks about every one
+s = s.replace('    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />\n', '')
 if 'showWhenLocked' not in s:
     s = s.replace('android:launchMode="singleTask"', 'android:launchMode="singleTask"\n            android:showWhenLocked="true"\n            android:turnScreenOn="true"')
 if '.TamaMessagingService' not in s:
@@ -839,10 +841,87 @@ d['ITSAppUsesNonExemptEncryption'] = False
 plistlib.dump(d, open(p, 'wb'))
 print('Info.plist ready')
 EOF
-# 6. Icons and splash screens from the live app (default icons are kept if this fails)
+# 6. Icons and splash screen (default icons are kept if a download fails)
+#    App icon: the full-bleed Tama art. Loading screen: black, with the round Tama logo.
+ICON_URL="https://tama.base44.app/icon-maskable-512.png"
+LOGO_URL="https://media.base44.com/images/public/6a337e7a6b84535c235f3315/5be7aa880_TamaDesign3.png"
 mkdir -p resources
-if curl -fsSL -o resources/logo.png https://tama.base44.app/icon-maskable-512.png; then
-  npx capacitor-assets generate --android --ios --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff' --splashBackgroundColor '#ffffff' --splashBackgroundColorDark '#ffffff' || echo "Icon generation failed, keeping the default icons"
+rm -f resources/logo.png resources/logo-dark.png
+if curl -fsSL -o resources/icon-only.png "$ICON_URL" && curl -fsSL -o resources/round-logo.png "$LOGO_URL"; then
+  node - <<'JS' || echo "Splash images failed, keeping the defaults"
+const sharp = require('sharp');
+const fs = require('fs');
+(async () => {
+  const black = { r: 0, g: 0, b: 0, alpha: 1 };
+  // Full-screen loading image (older Android and iPhone): logo at 42% of the width.
+  const S = 2732, L = Math.round(S * 0.42);
+  const logo = await sharp('resources/round-logo.png').resize(L, L, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+  for (const f of ['splash.png', 'splash-dark.png']) {
+    await sharp({ create: { width: S, height: S, channels: 4, background: black } })
+      .composite([{ input: logo, gravity: 'center' }]).png().toFile('resources/' + f);
+  }
+  // Android 12+ loading screen icon: Android shows it in a circle 2/3 the size of
+  // this image, so the logo is sized to just fit inside that circle.
+  const C = 864, I = Math.round(C * 0.64);
+  const icon = await sharp('resources/round-logo.png').resize(I, I, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+  fs.mkdirSync('android/app/src/main/res/drawable-nodpi', { recursive: true });
+  await sharp({ create: { width: C, height: C, channels: 4, background: black } })
+    .composite([{ input: icon, gravity: 'center' }]).png().toFile('android/app/src/main/res/drawable-nodpi/splash_icon.png');
+  console.log('Splash images made');
+})().catch((e) => { console.error(e); process.exit(1); });
+JS
+  npx capacitor-assets generate --android --ios --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000' --splashBackgroundColor '#000000' --splashBackgroundColorDark '#000000' || echo "Icon generation failed, keeping the default icons"
 else
   echo "Icon download failed, keeping the default icons"
 fi
+# Loading screen colours: black on Android 12+ too, and in the Capacitor splash settings.
+python3 - <<'PY'
+import json, os
+p = 'android/app/src/main/res/values/styles.xml'
+s = open(p).read()
+if 'windowSplashScreenBackground' not in s:
+    items = '        <item name="windowSplashScreenBackground">#FF000000</item>\n'
+    if os.path.exists('android/app/src/main/res/drawable-nodpi/splash_icon.png'):
+        items += '        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>\n'
+    s = s.replace('        <item name="android:background">@drawable/splash</item>',
+                  '        <item name="android:background">@drawable/splash</item>\n' + items.rstrip('\n'))
+    open(p, 'w').write(s)
+c = json.load(open('capacitor.config.json'))
+sp = c.setdefault('plugins', {}).setdefault('SplashScreen', {})
+sp['backgroundColor'] = '#000000'
+sp.setdefault('launchShowDuration', 1500)
+sp.setdefault('launchAutoHide', True)
+sp['showSpinner'] = False
+json.dump(c, open('capacitor.config.json', 'w'), indent=2)
+print('Loading screen set to black')
+PY
+# 7. Google Play release: version number from the Codemagic build number, and signing with
+#    the upload key when Codemagic provides it (android_signing in codemagic.yaml).
+python3 - <<'PY2'
+import re
+p = 'android/app/build.gradle'
+g = open(p).read()
+if 'TAMA_RELEASE_SIGNING' not in g:
+    g = re.sub(r'versionCode \d+', 'versionCode((System.getenv("BUILD_NUMBER") ?: "1").toInteger())', g, count=1)
+    g = re.sub(r'versionName "[^"]*"', 'versionName("1.0." + (System.getenv("BUILD_NUMBER") ?: "1"))', g, count=1)
+    signing = """    // TAMA_RELEASE_SIGNING
+    signingConfigs {
+        release {
+            if (System.getenv("CM_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("CM_KEY_ALIAS")
+                keyPassword System.getenv("CM_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv("CM_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }"""
+    g = g.replace("""    buildTypes {
+        release {""", signing, 1)
+    open(p, 'w').write(g)
+print('Release version and signing ready')
+PY2

@@ -887,9 +887,41 @@ const fs = require('fs');
 })().catch((e) => { console.error(e); process.exit(1); });
 JS
   npx capacitor-assets generate --android --ios --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000' --splashBackgroundColor '#000000' --splashBackgroundColorDark '#000000' || echo "Icon generation failed, keeping the default icons"
+  # App icon: the round Tama logo on black, so Samsung's app-opening animation and
+  # the loading screen never show a white box around it.
+  node - <<'JS' || echo "Round icon failed, keeping the generated icons"
+const sharp = require('sharp');
+const fs = require('fs');
+(async () => {
+  const res = 'android/app/src/main/res';
+  const black = { r: 0, g: 0, b: 0, alpha: 1 };
+  const clear = { r: 0, g: 0, b: 0, alpha: 0 };
+  const dens = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+  for (const [d, m] of Object.entries(dens)) {
+    const dir = `${res}/mipmap-${d}`;
+    fs.mkdirSync(dir, { recursive: true });
+    // Adaptive icon foreground (108dp): logo fills the safe circle.
+    const F = Math.round(108 * m), FL = Math.round(F * 0.64);
+    const fl = await sharp('resources/round-logo.png').resize(FL, FL, { fit: 'contain', background: clear }).png().toBuffer();
+    await sharp({ create: { width: F, height: F, channels: 4, background: clear } })
+      .composite([{ input: fl, gravity: 'center' }]).png().toFile(`${dir}/ic_launcher_foreground.png`);
+    // Older phones (48dp): logo on black.
+    const L = Math.round(48 * m), LL = Math.round(L * 0.94);
+    const ll = await sharp('resources/round-logo.png').resize(LL, LL, { fit: 'contain', background: clear }).png().toBuffer();
+    for (const f of ['ic_launcher.png', 'ic_launcher_round.png']) {
+      await sharp({ create: { width: L, height: L, channels: 4, background: black } })
+        .composite([{ input: ll, gravity: 'center' }]).png().toFile(`${dir}/${f}`);
+    }
+  }
+  console.log('Round app icon made');
+})().catch((e) => { console.error(e); process.exit(1); });
+JS
 else
   echo "Icon download failed, keeping the default icons"
 fi
+for f in android/app/src/main/res/values/ic_launcher_background.xml; do
+  [ -f "$f" ] && sed -i.bak 's#<color name="ic_launcher_background">[^<]*</color>#<color name="ic_launcher_background">\#000000</color>#' "$f" && rm -f "$f.bak"
+done
 # Loading screen colours: black on Android 12+ too, and in the Capacitor splash settings.
 python3 - <<'PY'
 import json, os

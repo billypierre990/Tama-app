@@ -2552,7 +2552,11 @@ python3 - <<'PY'
 import re
 p = 'android/app/build.gradle'
 s = open(p).read()
-s = re.sub(r'versionCode\s+\d+', 'versionCode((System.getenv("BUILD_NUMBER") ?: "1").toInteger())', s)
+# versionCode = minutes since 1 Jan 2026, so every build gets a new, higher
+# number and Google Play never says "version code already used" (Codemagic's
+# BUILD_NUMBER can repeat). Matches both the stock line and older rewrites.
+s = re.sub(r'versionCode[ \t]*(\d+|\(.*\))[ \t]*(?=\n)',
+           'versionCode((int)((System.currentTimeMillis() / 1000L - 1767225600L) / 60L))', s)
 s = re.sub(r'versionName\s+"[^"]*"', 'versionName("1.0." + (System.getenv("BUILD_NUMBER") ?: "1"))', s)
 if 'TAMA_RELEASE_SIGNING' not in s:
     block = ("    // TAMA_RELEASE_SIGNING: Codemagic's android_signing sets these\n"

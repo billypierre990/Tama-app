@@ -950,7 +950,7 @@ add = ''
 for x in perms:
     if 'android.permission.' + x + '"' not in s:
         add += '    <uses-permission android:name="android.permission.%s" />\n' % x
-for f in ['camera', 'microphone', 'telephony']:
+for f in ['camera', 'microphone', 'telephony', 'screen.portrait']:
     if 'android.hardware.' + f + '"' not in s:
         add += '    <uses-feature android:name="android.hardware.%s" android:required="false" />\n' % f
 s = s.replace('</manifest>', add + '</manifest>')
